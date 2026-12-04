@@ -1,5 +1,5 @@
 // GOLDEN WEALTH - Service Worker
-const CACHE_NAME = 'golden-wealth-cache-v1';
+const CACHE_NAME = 'golden-wealth-cache-v3';
 
 const STATIC_ASSETS = [
   './',
@@ -41,6 +41,25 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   // Only handle GET requests
   if (event.request.method !== 'GET') return;
+
+  const url = new URL(event.request.url);
+
+  // Live price APIs: never cache, always go to network
+  if (/(gold-api\.com|er-api\.com|currency-api)/.test(url.href)) return;
+
+  // App page: network-first so updates show immediately, cache as offline fallback
+  if (event.request.mode === 'navigate' || (url.origin === self.location.origin && /\/(index\.html)?$/.test(url.pathname))) {
+    event.respondWith(
+      fetch(event.request).then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const copy = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
+        return networkResponse;
+      }).catch(() => caches.match(event.request).then((r) => r || caches.match('./index.html')))
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {

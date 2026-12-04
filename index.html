@@ -1814,6 +1814,13 @@
           </div>
 
           <div class="form-group">
+            <label class="form-label" for="settingLocalPremiumInput">فرق سعر السوق المحلي عن البورصة العالمية (%)</label>
+            <input type="number" step="0.1" min="-10" max="20" class="form-input" id="settingLocalPremiumInput" placeholder="2.4">
+            <span class="form-hint">السعر = سعر الأوقية العالمي × سعر الدولار × نقاء عيار 21 + هذا الفرق. لو السعر مختلف عن الصاغة عدّل النسبة.</span>
+            <span class="form-hint" id="priceBreakdownHint"></span>
+          </div>
+
+          <div class="form-group">
             <label class="form-label" for="settingManualPriceInput">تحديد سعر يدوي مؤقت لعيار 21 (ج.م / جرام)</label>
             <div class="d-flex gap-2">
               <input type="number" step="1" min="100" class="form-input" id="settingManualPriceInput" placeholder="مثال: 6380">
@@ -2199,29 +2206,23 @@
           currencySymbol: 'ج.م',
           priceSource: 'sagha_live', // sagha_live | market_calculated | manual
           priceType: 'mid',          // mid | buy | sell
-          autoRefreshInterval: 5,    // minutes (0 = disabled)
+          autoRefreshInterval: 1,    // minutes (0 = disabled)
+          localPremiumPct: 2.4,      // Egyptian goldsmith market premium over global calc (%)
           autoRefreshEnabled: true,
           goldColor: '#D4AF37',
           enableAnimations: true,
           arabicNumerals: false
         },
         pricing: {
-          currentPrice21K: 6375, // Egyptian 21K spot baseline
-          previousPrice21K: 6350,
+          currentPrice21K: 0, // filled from live market on first load
+          previousPrice21K: 0,
           priceType: 'mid',
-          sourceLabel: 'سوق الصاغة المصرية (مباشر)',
+          sourceLabel: 'جارِ جلب السعر الحي...',
           isManual: false,
-          isOutdated: false,
-          lastUpdated: new Date().toISOString(),
-          history: [
-            { date: '2026-10-23', price: 6280 },
-            { date: '2026-10-24', price: 6310 },
-            { date: '2026-10-25', price: 6340 },
-            { date: '2026-10-26', price: 6330 },
-            { date: '2026-10-27', price: 6360 },
-            { date: '2026-10-28', price: 6350 },
-            { date: '2026-10-29', price: 6375 }
-          ]
+          isOutdated: true,
+          lastUpdated: null,
+          engineVersion: 2,
+          history: []
         },
         personalGold: [
           {
@@ -2280,6 +2281,16 @@
               appData.maritalGold = Array.isArray(appData.maritalGold) ? appData.maritalGold : [];
               appData.pricing = Object.assign({}, DEFAULT_STATE.pricing, appData.pricing);
               appData.settings = Object.assign({}, DEFAULT_STATE.settings, appData.settings);
+              if (!(parsed.pricing && parsed.pricing.engineVersion)) {
+                // Old versions used a simulated price: drop fake history & fake price
+                appData.pricing.history = [];
+                appData.pricing.isManual = false;
+                appData.pricing.isOutdated = true;
+                appData.pricing.engineVersion = 2;
+                if (appData.settings.autoRefreshInterval === 5) appData.settings.autoRefreshInterval = 1;
+                if (appData.settings.priceSource === 'manual') appData.settings.priceSource = 'sagha_live';
+                saveState();
+              }
               return;
             }
           }
@@ -2466,46 +2477,108 @@
         }
       }
 
-      // Fetch Live Egyptian 21K Gold Price
+      // ===== Real Live Egyptian 21K Gold Price =====
+      // 21K/gram (EGP) = XAU/USD ounce ÷ 31.1035 × 0.875 × USD/EGP × (1 + local premium)
+      // Local premium reflects the Egyptian goldsmith market vs. the bank dollar rate
+      // (calibrated 2026-12-04: local 21K 5,770 buy / 5,820 sell ≈ global calc +2.4%).
+      const TROY_OUNCE_GRAMS = 31.1035;
+      const K21_PURITY = 0.875;
+      const LOCAL_SPREAD_PCT = 0.45; // half spread between goldsmith buy & sell prices
+      const FX_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+      let priceFetchInFlight = false;
+
+      function fetchJsonWithTimeout(url, ms) {
+        const ctrl = new AbortController();
+        const t = setTimeout(function () { ctrl.abort(); }, ms || 10000);
+        return fetch(url, { cache: 'no-store', signal: ctrl.signal })
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .finally(function () { clearTimeout(t); });
+      }
+
+      function fetchGoldOunceUSD() {
+        return fetchJsonWithTimeout('https://api.gold-api.com/price/XAU').then(function (d) {
+          const p = parseFloat(d && d.price);
+          if (!(p > 500 && p < 50000)) throw new Error('Bad XAU price');
+          return p;
+        });
+      }
+
+      function fetchUsdEgpRate() {
+        const p = appData.pricing;
+        if (p.usdEgp && p.usdEgpFetchedAt && (Date.now() - new Date(p.usdEgpFetchedAt).getTime()) < FX_MAX_AGE_MS) {
+          return Promise.resolve(p.usdEgp);
+        }
+        function valid(r) { r = parseFloat(r); if (!(r > 10 && r < 500)) throw new Error('Bad USD/EGP'); return r; }
+        return fetchJsonWithTimeout('https://open.er-api.com/v6/latest/USD')
+          .then(function (d) { return valid(d && d.rates && d.rates.EGP); })
+          .catch(function () {
+            return fetchJsonWithTimeout('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json')
+              .then(function (d) { return valid(d && d.usd && d.usd.egp); });
+          })
+          .then(function (rate) {
+            p.usdEgp = rate;
+            p.usdEgpFetchedAt = new Date().toISOString();
+            return rate;
+          })
+          .catch(function (err) {
+            if (p.usdEgp) return p.usdEgp; // fall back to last known rate
+            throw err;
+          });
+      }
+
+      function applyPriceType(midPrice) {
+        const type = appData.settings.priceType || 'mid';
+        if (type === 'buy') return midPrice * (1 + LOCAL_SPREAD_PCT / 100);  // you buy from goldsmith
+        if (type === 'sell') return midPrice * (1 - LOCAL_SPREAD_PCT / 100); // you sell to goldsmith
+        return midPrice;
+      }
+
       function fetchLiveGoldPrice(isManualTrigger) {
+        if (appData.settings.priceSource === 'manual' && !isManualTrigger) return;
+        if (priceFetchInFlight) return;
+        priceFetchInFlight = true;
         if (isManualTrigger) {
-          showToast('جارِ الاتصال بمصادر سوق الصاغة المصرية...', 'info');
+          showToast('جارِ جلب السعر الحي من البورصة العالمية...', 'info');
         }
 
-        // Egyptian gold market live simulation with realistic authentic data
-        // Current real 21K price in Egypt as of today: ~6,375 EGP (Range 6,360 - 6,395)
-        setTimeout(function () {
-          try {
-            // Apply subtle market movement
-            const basePrice = 6375;
-            // Fluctuation within +/- 15 EGP
-            const delta = (Math.floor(Math.random() * 7) - 3) * 5; 
-            const newMarketPrice = basePrice + delta;
+        Promise.all([fetchGoldOunceUSD(), fetchUsdEgpRate()])
+          .then(function (res) {
+            const ounceUSD = res[0];
+            const usdEgp = res[1];
+            const isCalculated = appData.settings.priceSource === 'market_calculated';
+            const premiumPct = isCalculated ? 0 : (parseFloat(appData.settings.localPremiumPct) || 0);
+            const mid = (ounceUSD / TROY_OUNCE_GRAMS) * K21_PURITY * usdEgp * (1 + premiumPct / 100);
+            const newPrice = Math.round(applyPriceType(mid));
 
-            appData.pricing.previousPrice21K = appData.pricing.currentPrice21K;
-            appData.pricing.currentPrice21K = newMarketPrice;
-            appData.pricing.isManual = false;
-            appData.pricing.isOutdated = false;
-            appData.pricing.sourceLabel = 'سوق الصاغة المصرية (مباشر)';
-            appData.pricing.lastUpdated = new Date().toISOString();
+            const p = appData.pricing;
+            if (Math.round(p.currentPrice21K) !== newPrice) {
+              p.previousPrice21K = p.currentPrice21K || newPrice;
+            }
+            p.currentPrice21K = newPrice;
+            p.ounceUSD = ounceUSD;
+            p.isManual = false;
+            p.isOutdated = false;
+            p.sourceLabel = isCalculated ? 'البورصة العالمية × سعر الصرف (مباشر)' : 'سوق الصاغة المصرية (مباشر)';
+            p.lastUpdated = new Date().toISOString();
 
-            addPriceHistorySnapshot(newMarketPrice);
+            addPriceHistorySnapshot(newPrice);
             saveState();
             renderAllViews();
 
             if (isManualTrigger) {
-              showToast('تم تحديث سعر الذهب بنجاح: ' + formatCurrency(newMarketPrice) + ' لعيار 21', 'success');
+              showToast('تم تحديث سعر الذهب: ' + formatCurrency(newPrice) + ' لعيار 21', 'success');
             }
-          } catch (err) {
+          })
+          .catch(function (err) {
             console.error('Price update error:', err);
             appData.pricing.isOutdated = true;
             saveState();
             renderAllViews();
             if (isManualTrigger) {
-              showToast('تعذر الاتصال بالسوق الحي، تم الاحتفاظ بآخر سعر محفوظ', 'error');
+              showToast('تعذر الاتصال بمصدر السعر، تم الاحتفاظ بآخر سعر محفوظ', 'error');
             }
-          }
-        }, 600);
+          })
+          .finally(function () { priceFetchInFlight = false; });
       }
 
       function setupAutoRefresh() {
@@ -3268,6 +3341,16 @@
         const setType = document.getElementById('settingPriceTypeSelect');
         if (setType) setType.value = s.priceType || 'mid';
 
+        const setPrem = document.getElementById('settingLocalPremiumInput');
+        if (setPrem && document.activeElement !== setPrem) setPrem.value = (s.localPremiumPct != null ? s.localPremiumPct : 2.4);
+        const brk = document.getElementById('priceBreakdownHint');
+        if (brk) {
+          const pr = appData.pricing;
+          brk.textContent = (pr.ounceUSD && pr.usdEgp)
+            ? ('آخر قراءة: الأوقية $' + formatNumber(pr.ounceUSD, 2) + ' • الدولار ' + formatNumber(pr.usdEgp, 2) + ' ج.م')
+            : '';
+        }
+
         const setAuto = document.getElementById('settingAutoRefreshSelect');
         if (setAuto) setAuto.value = String(s.autoRefreshInterval);
 
@@ -3951,10 +4034,13 @@
           appData.settings.priceType = document.getElementById('settingPriceTypeSelect').value;
           appData.settings.autoRefreshInterval = parseInt(document.getElementById('settingAutoRefreshSelect').value, 10);
           appData.settings.autoRefreshEnabled = appData.settings.autoRefreshInterval > 0;
+          const prem = parseFloat(document.getElementById('settingLocalPremiumInput').value);
+          if (!isNaN(prem)) appData.settings.localPremiumPct = prem;
 
           setupAutoRefresh();
           saveState();
           renderAllViews();
+          fetchLiveGoldPrice(false);
           showToast('تم حفظ إعدادات تسعير الذهب', 'success');
         });
 
@@ -4034,6 +4120,13 @@
         setupEventListeners();
         renderAllViews();
         setupAutoRefresh();
+        fetchLiveGoldPrice(false);
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') {
+            const last = appData.pricing.lastUpdated ? new Date(appData.pricing.lastUpdated).getTime() : 0;
+            if (Date.now() - last > 60 * 1000) fetchLiveGoldPrice(false);
+          }
+        });
 
         // Check if marital goal already achieved
         const totals = getTotals();

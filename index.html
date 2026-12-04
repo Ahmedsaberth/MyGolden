@@ -1062,6 +1062,23 @@
       position: relative;
     }
 
+    /* Keep tall modals scrollable and clear of the mobile bottom nav */
+    .modal-box {
+      max-height: calc(100vh - 32px);
+      max-height: calc(100dvh - 32px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    @media (max-width: 839px) {
+      .modal-backdrop {
+        padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+      }
+      .modal-box {
+        max-height: calc(100vh - 116px);
+        max-height: calc(100dvh - 116px - env(safe-area-inset-bottom, 0px));
+      }
+    }
+
     .modal-backdrop.show .modal-box {
       transform: translateY(0) scale(1);
     }
@@ -1164,6 +1181,32 @@
     /* Utilities */
     .text-gold { color: var(--gold-primary); }
     .text-gold-light { color: var(--gold-light); }
+    /* Purchase details */
+    .purchase-box {
+      border: 1px solid var(--border-gold);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px 4px;
+      margin-top: 6px;
+      background: rgba(212, 175, 55, 0.04);
+    }
+    .purchase-box-title { font-weight: 800; color: var(--gold-light); font-size: 0.9rem; margin-bottom: 8px; }
+    .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .form-row-2 .form-group { margin-bottom: 8px; }
+    .usd-auto-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.85rem; margin-bottom: 8px; }
+    .usd-auto-row b { color: var(--gold-light); }
+    .usd-auto-tag { font-size: 0.7rem; color: var(--text-muted); border: 1px solid rgba(255,255,255,0.1); border-radius: 999px; padding: 1px 8px; }
+    .purchase-summary { font-size: 0.82rem; line-height: 1.8; padding-bottom: 8px; }
+    .purchase-summary .purchase-total { font-size: 0.92rem; color: var(--gold-light); }
+    .purchase-info { font-size: 0.75rem; color: var(--text-muted); margin-top: 4px; }
+    .purchase-pl { font-size: 0.75rem; margin-top: 3px; color: var(--text-muted); }
+    .purchase-pl.positive b { color: var(--positive); }
+    .purchase-pl.negative b { color: var(--negative); }
+    .compare-sub { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; }
+    .compare-table-wrap { overflow-x: auto; margin-top: 14px; }
+    .compare-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; white-space: nowrap; }
+    .compare-table th { color: var(--text-muted); font-weight: 600; text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--border-gold); }
+    .compare-table td { padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+    .compare-note { font-size: 0.78rem; color: var(--text-muted); margin-top: 10px; }
     .text-positive { color: var(--positive); }
     .text-negative { color: var(--negative); }
     .text-muted { color: var(--text-secondary); }
@@ -1648,6 +1691,17 @@
         </div>
       </div>
 
+      <!-- Purchase vs Now comparison -->
+      <div class="card mb-4">
+        <div class="cat-card-header">
+          <div class="cat-title" style="font-size: 1rem;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M8 21H3v-5"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
+            وقت الشراء مقابل الآن (الربح والخسارة)
+          </div>
+        </div>
+        <div id="purchaseComparisonBody"></div>
+      </div>
+
       <div class="charts-grid">
         <!-- Chart 1: Donut Distribution -->
         <div class="card">
@@ -1975,6 +2029,27 @@
         <input type="text" class="form-input" id="personalNotesInput" placeholder="مثال: سبيكة بي تي سي 10 جرام، خاتم ذهب، جنيه مصري">
       </div>
 
+      <!-- Purchase details: price, making fee, USD rate (auto) -->
+      <div class="purchase-box">
+        <div class="purchase-box-title">بيانات الشراء</div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="personalBuyPriceInput">سعر الجرام وقت الشراء (ج.م)</label>
+            <input type="number" step="1" min="0" class="form-input" id="personalBuyPriceInput" placeholder="مثال: 5800">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="personalMakingFeeInput">المصنعية للجرام (ج.م)</label>
+            <input type="number" step="1" min="0" class="form-input" id="personalMakingFeeInput" placeholder="مثال: 150">
+          </div>
+        </div>
+        <div class="usd-auto-row">
+          <span>سعر الدولار يوم الشراء:</span>
+          <b id="personalUsdRateDisplay">--</b>
+          <span class="usd-auto-tag">تلقائي حسب التاريخ</span>
+        </div>
+        <div class="purchase-summary" id="personalCostPreview"></div>
+      </div>
+
       <!-- Realtime Value Preview -->
       <div style="background: rgba(212, 175, 55, 0.08); border: 1px solid var(--border-gold); border-radius: var(--radius-sm); padding: 10px 14px; margin-top: 14px;">
         <div class="metric-label">القيمة السوقية التقديرية الحالية لهذه الكمية:</div>
@@ -2017,6 +2092,27 @@
       <div class="form-group">
         <label class="form-label" for="maritalNotesInput">بيان / مناسبة الدفعة (اختياري)</label>
         <input type="text" class="form-input" id="maritalNotesInput" placeholder="مثال: دفعة الشبكة الأولى، سبيكة 20 جرام، هدية كتب الكتاب">
+      </div>
+
+      <!-- Purchase details: price, making fee, USD rate (auto) -->
+      <div class="purchase-box">
+        <div class="purchase-box-title">بيانات الشراء</div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="maritalBuyPriceInput">سعر الجرام وقت الشراء (ج.م)</label>
+            <input type="number" step="1" min="0" class="form-input" id="maritalBuyPriceInput" placeholder="مثال: 5800">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="maritalMakingFeeInput">المصنعية للجرام (ج.م)</label>
+            <input type="number" step="1" min="0" class="form-input" id="maritalMakingFeeInput" placeholder="مثال: 150">
+          </div>
+        </div>
+        <div class="usd-auto-row">
+          <span>سعر الدولار يوم الشراء:</span>
+          <b id="maritalUsdRateDisplay">--</b>
+          <span class="usd-auto-tag">تلقائي حسب التاريخ</span>
+        </div>
+        <div class="purchase-summary" id="maritalCostPreview"></div>
       </div>
 
       <!-- Realtime Value & Goal Preview -->
@@ -2774,6 +2870,7 @@
                   '<span>' + formatDate(item.date) + '</span>' +
                 '</div>' +
                 (item.notes ? '<div class="entry-notes">' + escapeHtml(item.notes) + '</div>' : '') +
+                purchaseInfoHtml(item, totals.currentPrice) +
               '</div>' +
             '</div>' +
             '<div class="entry-value-col">' +
@@ -2852,6 +2949,7 @@
                   '<span>تاريخ الإضافة: ' + formatDate(item.date) + '</span>' +
                 '</div>' +
                 (item.notes ? '<div class="entry-notes">' + escapeHtml(item.notes) + '</div>' : '') +
+                purchaseInfoHtml(item, totals.currentPrice) +
               '</div>' +
             '</div>' +
             '<div class="entry-value-col">' +
@@ -3007,6 +3105,7 @@
                   '<span style="color: var(--text-muted);">المتبقي: ' + formatGrams(item.remainingAfter) + '</span>' +
                 '</div>' +
                 (item.notes ? '<div class="entry-notes">' + escapeHtml(item.notes) + '</div>' : '') +
+                purchaseInfoHtml(item, totals.currentPrice) +
               '</div>' +
             '</div>' +
             '<div class="entry-value-col">' +
@@ -3078,6 +3177,8 @@
 
         const sCount = document.getElementById('analyticsPriceSnapshotsCount');
         if (sCount) sCount.textContent = toEasternArabicNumerals(appData.pricing.history.length) + ' نقاط مسجلة';
+
+        renderPurchaseComparison(totals);
 
         // Check if Chart is available
         if (typeof Chart === 'undefined') {
@@ -3382,12 +3483,255 @@
         }
       }
 
+      /* --- PURCHASE DETAILS: buy price, making fee, USD rate at purchase (auto) --- */
+      const purchaseModalState = {
+        personal: { rate: null, rateDate: null, token: 0 },
+        marital: { rate: null, rateDate: null, token: 0 }
+      };
+
+      function localDateStr(d) {
+        d = d || new Date();
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      }
+
+      // USD/EGP for a given date: live rate for today, daily historical rate for past dates (since 2024-03)
+      function getUsdEgpForDate(dateStr) {
+        const yesterday = localDateStr(new Date(Date.now() - 86400000));
+        if (!dateStr || dateStr >= yesterday) {
+          return fetchUsdEgpRate().then(function (r) { return Math.round(r * 100) / 100; });
+        }
+        if (dateStr < '2024-03-02') return Promise.reject(new Error('No USD history before 2024-03'));
+        const cache = appData.pricing.usdHistoryCache || (appData.pricing.usdHistoryCache = {});
+        if (cache[dateStr]) return Promise.resolve(cache[dateStr]);
+        function pick(d) {
+          const r = parseFloat(d && d.usd && d.usd.egp);
+          if (!(r > 10 && r < 500)) throw new Error('Bad USD/EGP');
+          return r;
+        }
+        return fetchJsonWithTimeout('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@' + dateStr + '/v1/currencies/usd.json')
+          .then(pick)
+          .catch(function () {
+            return fetchJsonWithTimeout('https://' + dateStr + '.currency-api.pages.dev/v1/currencies/usd.json').then(pick);
+          })
+          .then(function (r) {
+            r = Math.round(r * 100) / 100;
+            cache[dateStr] = r;
+            return r;
+          });
+      }
+
+      function loadUsdForModal(prefix) {
+        const st = purchaseModalState[prefix];
+        const date = document.getElementById(prefix + 'DateInput').value;
+        const disp = document.getElementById(prefix + 'UsdRateDisplay');
+        const token = ++st.token;
+        st.rate = null;
+        st.rateDate = date;
+        if (disp) disp.textContent = 'جارِ الجلب...';
+        updatePurchasePreview(prefix);
+        getUsdEgpForDate(date).then(function (r) {
+          if (token !== st.token) return;
+          st.rate = r;
+          if (disp) disp.textContent = formatNumber(r, 2) + ' ج.م';
+          updatePurchasePreview(prefix);
+        }).catch(function () {
+          if (token !== st.token) return;
+          if (disp) disp.textContent = 'غير متاح حالياً (سيُسجل تلقائياً لاحقاً)';
+        });
+      }
+
+      function resetPurchaseFields(prefix, item) {
+        const st = purchaseModalState[prefix];
+        const buy = document.getElementById(prefix + 'BuyPriceInput');
+        const fee = document.getElementById(prefix + 'MakingFeeInput');
+        if (item) {
+          buy.value = item.buyPrice || '';
+          fee.value = item.makingFee || '';
+        } else {
+          buy.value = appData.pricing.currentPrice21K ? Math.round(appData.pricing.currentPrice21K) : '';
+          fee.value = '';
+        }
+        if (item && item.usdEgp) {
+          st.token++;
+          st.rate = item.usdEgp;
+          st.rateDate = item.date;
+          document.getElementById(prefix + 'UsdRateDisplay').textContent = formatNumber(item.usdEgp, 2) + ' ج.م';
+          updatePurchasePreview(prefix);
+        } else {
+          loadUsdForModal(prefix);
+        }
+      }
+
+      function updatePurchasePreview(prefix) {
+        const el = document.getElementById(prefix + 'CostPreview');
+        if (!el) return;
+        const w = parseFloat(document.getElementById(prefix + 'WeightInput').value) || 0;
+        const buy = parseFloat(document.getElementById(prefix + 'BuyPriceInput').value) || 0;
+        const fee = parseFloat(document.getElementById(prefix + 'MakingFeeInput').value) || 0;
+        if (!(w > 0 && buy > 0)) {
+          el.innerHTML = '<span style="color: var(--text-muted);">اكتب الوزن وسعر الشراء لحساب إجمالي التكلفة.</span>';
+          return;
+        }
+        const goldCost = w * buy;
+        const feeCost = w * fee;
+        const total = goldCost + feeCost;
+        const rate = purchaseModalState[prefix].rate;
+        el.innerHTML =
+          '<div>تكلفة الذهب: <b>' + formatCurrency(goldCost) + '</b></div>' +
+          '<div>إجمالي المصنعية: <b>' + formatCurrency(feeCost) + '</b></div>' +
+          '<div class="purchase-total">الإجمالي المدفوع: <b>' + formatCurrency(total) + '</b>' +
+            (rate ? ' <span style="color: var(--text-muted); font-size: 0.78rem;">(≈ $' + formatNumber(total / rate, 0) + ')</span>' : '') +
+          '</div>';
+      }
+
+      function applyPurchaseFields(prefix, item) {
+        const buy = parseFloat(document.getElementById(prefix + 'BuyPriceInput').value);
+        const fee = parseFloat(document.getElementById(prefix + 'MakingFeeInput').value);
+        item.buyPrice = buy > 0 ? buy : null;
+        item.makingFee = fee > 0 ? fee : 0;
+        const st = purchaseModalState[prefix];
+        if (st.rate && st.rateDate === item.date) {
+          item.usdEgp = st.rate;
+        } else {
+          item.usdEgp = null;
+          fillUsdForEntry(item);
+        }
+      }
+
+      function fillUsdForEntry(item) {
+        if (!item.date) return;
+        getUsdEgpForDate(item.date).then(function (r) {
+          item.usdEgp = r;
+          saveState();
+          renderAllViews();
+        }).catch(function () { /* will retry on next app start */ });
+      }
+
+      // Older entries (or ones saved offline) get the USD rate of their date filled in automatically
+      function backfillPurchaseUsdRates() {
+        appData.personalGold.concat(appData.maritalGold).forEach(function (item) {
+          if (!item.usdEgp && item.date && item.date >= '2024-03-02') fillUsdForEntry(item);
+        });
+      }
+
+      function plText(diff, pct) {
+        return (diff >= 0 ? '▲ +' : '▼ -') + formatCurrency(Math.abs(diff)) + ' (' + (pct >= 0 ? '+' : '') + formatNumber(pct, 1) + '%)';
+      }
+
+      function purchaseInfoHtml(item, currentPrice) {
+        const w = parseFloat(item.weight) || 0;
+        const buy = parseFloat(item.buyPrice) || 0;
+        const fee = parseFloat(item.makingFee) || 0;
+        const usd = parseFloat(item.usdEgp) || 0;
+        const parts = [];
+        if (buy > 0) {
+          parts.push('سعر الشراء: ' + formatNumber(buy, 0) + ' ج.م/جم');
+          parts.push('المصنعية: ' + formatNumber(fee, 0) + ' ج.م/جم');
+        }
+        if (usd > 0) parts.push('الدولار وقتها: ' + formatNumber(usd, 2));
+        if (!parts.length) return '';
+        let html = '<div class="purchase-info">' + parts.join(' • ') + '</div>';
+        if (buy > 0 && w > 0 && currentPrice > 0) {
+          const cost = w * (buy + fee);
+          const val = w * currentPrice;
+          const diff = val - cost;
+          const pct = cost ? (diff / cost) * 100 : 0;
+          const cls = diff > 0.5 ? 'positive' : (diff < -0.5 ? 'negative' : 'neutral');
+          html += '<div class="purchase-pl ' + cls + '">دفعت ' + formatCurrency(cost) + ' ← الآن ' + formatCurrency(val) + ' <b>' + plText(diff, pct) + '</b></div>';
+        }
+        return html;
+      }
+
+      function renderPurchaseComparison(totals) {
+        const box = document.getElementById('purchaseComparisonBody');
+        if (!box) return;
+        const cur = totals.currentPrice;
+        const curUsd = parseFloat(appData.pricing.usdEgp) || 0;
+
+        const rows = [];
+        appData.personalGold.forEach(function (e) { rows.push(Object.assign({ cat: appData.settings.personalTitle }, e)); });
+        appData.maritalGold.forEach(function (e) { rows.push(Object.assign({ cat: appData.settings.maritalTitle }, e)); });
+        rows.sort(function (a, b) { return (b.date || '').localeCompare(a.date || ''); });
+        const priced = rows.filter(function (r) { return parseFloat(r.buyPrice) > 0 && parseFloat(r.weight) > 0; });
+        const missing = rows.length - priced.length;
+
+        if (!priced.length) {
+          box.innerHTML = '<div class="empty-state">' +
+            '<div>لا توجد مشتريات مسجل لها سعر شراء بعد.</div>' +
+            '<div style="font-size: 0.8rem; color: var(--text-muted);">عند إضافة ذهب اكتب سعر الجرام والمصنعية، أو عدّل البنود الحالية لإضافتها، وسيظهر هنا الربح والخسارة مقارنة بالسعر الحالي.</div>' +
+            '</div>';
+          return;
+        }
+
+        let W = 0, goldCost = 0, feeCost = 0, usdCost = 0, usdCostBase = 0, allHaveUsd = true;
+        let tableRows = '';
+        priced.forEach(function (r) {
+          const w = parseFloat(r.weight) || 0;
+          const buy = parseFloat(r.buyPrice) || 0;
+          const fee = parseFloat(r.makingFee) || 0;
+          const usd = parseFloat(r.usdEgp) || 0;
+          const cost = w * (buy + fee);
+          const val = w * cur;
+          const diff = val - cost;
+          const pct = cost ? (diff / cost) * 100 : 0;
+          W += w; goldCost += w * buy; feeCost += w * fee;
+          if (usd > 0) { usdCost += cost / usd; usdCostBase += cost; } else { allHaveUsd = false; }
+          tableRows += '<tr>' +
+            '<td>' + formatDate(r.date) + '</td>' +
+            '<td>' + escapeHtml(r.cat) + '</td>' +
+            '<td>' + formatGrams(w) + '</td>' +
+            '<td>' + formatNumber(buy, 0) + '</td>' +
+            '<td>' + formatNumber(fee, 0) + '</td>' +
+            '<td>' + (usd ? formatNumber(usd, 2) : '--') + '</td>' +
+            '<td>' + formatCurrency(cost) + '</td>' +
+            '<td>' + formatCurrency(val) + '</td>' +
+            '<td class="' + (diff >= 0 ? 'text-positive' : 'text-negative') + '" style="font-weight: 700;">' + plText(diff, pct) + '</td>' +
+            '</tr>';
+        });
+
+        const total = goldCost + feeCost;
+        const value = W * cur;
+        const diff = value - total;
+        const pct = total ? (diff / total) * 100 : 0;
+        const avgBuy = goldCost / W;
+        const avgAllIn = total / W;
+        const avgUsd = usdCost > 0 ? usdCostBase / usdCost : 0;
+        const diffCls = diff >= 0 ? 'text-positive' : 'text-negative';
+
+        function metric(label, val, sub, cls) {
+          return '<div class="metric-item"><div class="metric-label">' + label + '</div>' +
+            '<div class="metric-val ' + (cls || '') + '">' + val + '</div>' +
+            (sub ? '<div class="compare-sub">' + sub + '</div>' : '') + '</div>';
+        }
+
+        let html = '<div class="price-metrics-strip" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">' +
+          metric('إجمالي ما دفعته (ذهب + مصنعية)', formatCurrency(total), 'منها مصنعية: ' + formatCurrency(feeCost)) +
+          metric('قيمته الآن بالسعر الحالي', formatCurrency(value), formatGrams(W) + ' × ' + formatNumber(cur, 0) + ' ج.م', 'text-gold-light') +
+          metric('صافي الربح / الخسارة', plText(diff, pct), diff >= 0 ? 'مكسب بعد خصم المصنعية' : 'خسارة بعد خصم المصنعية', diffCls) +
+          metric('متوسط سعر الجرام وقت الشراء', formatNumber(avgBuy, 0) + ' ← ' + formatNumber(cur, 0) + ' ج.م', 'بالمصنعية: ' + formatNumber(avgAllIn, 0) + ' ج.م/جم') +
+          (avgUsd ? metric('متوسط الدولار وقت الشراء', formatNumber(avgUsd, 2) + (curUsd ? ' ← ' + formatNumber(curUsd, 2) : ''), 'مرجّح بقيمة كل عملية') : '') +
+          ((allHaveUsd && curUsd) ? metric('بالدولار: دفعت ← الآن', '$' + formatNumber(usdCost, 0) + ' ← $' + formatNumber(value / curUsd, 0),
+            ((value / curUsd) >= usdCost ? '▲ +' : '▼ -') + '$' + formatNumber(Math.abs((value / curUsd) - usdCost), 0) + ' مقارنة بالدولار',
+            (value / curUsd) >= usdCost ? 'text-positive' : 'text-negative') : '') +
+          '</div>';
+
+        html += '<div class="compare-table-wrap"><table class="compare-table">' +
+          '<thead><tr><th>التاريخ</th><th>الفئة</th><th>الوزن</th><th>سعر الشراء/جم</th><th>المصنعية/جم</th><th>الدولار وقتها</th><th>التكلفة</th><th>القيمة الآن</th><th>الفرق</th></tr></thead>' +
+          '<tbody>' + tableRows + '</tbody></table></div>';
+
+        if (missing > 0) {
+          html += '<div class="compare-note">* يوجد ' + toEasternArabicNumerals(missing) + ' بند بدون سعر شراء غير محسوب هنا. عدّل البند واكتب سعر الشراء والمصنعية لإدخاله في المقارنة.</div>';
+        }
+        box.innerHTML = html;
+      }
+
       function openAddPersonalModal() {
         document.getElementById('personalEntryEditId').value = '';
         document.getElementById('personalModalTitle').innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span>إضافة ذهب لـ ' + escapeHtml(appData.settings.personalTitle) + '</span>';
         document.getElementById('personalWeightInput').value = '';
         document.getElementById('personalDateInput').value = new Date().toISOString().split('T')[0];
         document.getElementById('personalNotesInput').value = '';
+        resetPurchaseFields('personal', null);
         updatePersonalModalPreview();
         showModal('personalModal');
       }
@@ -3401,6 +3745,7 @@
         document.getElementById('personalWeightInput').value = item.weight;
         document.getElementById('personalDateInput').value = item.date || new Date().toISOString().split('T')[0];
         document.getElementById('personalNotesInput').value = item.notes || '';
+        resetPurchaseFields('personal', item);
         updatePersonalModalPreview();
         showModal('personalModal');
       }
@@ -3434,6 +3779,7 @@
             item.date = date;
             item.notes = notes;
             item.updatedAt = new Date().toISOString();
+            applyPurchaseFields('personal', item);
             showToast('تم تعديل بند الذهب الخاص بنجاح', 'success');
           }
         } else {
@@ -3445,6 +3791,7 @@
             notes: notes,
             createdAt: new Date().toISOString()
           };
+          applyPurchaseFields('personal', newEntry);
           appData.personalGold.push(newEntry);
           showToast('تمت إضافة ' + formatGrams(weight) + ' إلى ذهبك الخاص بنجاح', 'success');
         }
@@ -3460,6 +3807,7 @@
         document.getElementById('maritalWeightInput').value = '';
         document.getElementById('maritalDateInput').value = new Date().toISOString().split('T')[0];
         document.getElementById('maritalNotesInput').value = '';
+        resetPurchaseFields('marital', null);
         updateMaritalModalPreview();
         showModal('maritalModal');
       }
@@ -3473,6 +3821,7 @@
         document.getElementById('maritalWeightInput').value = item.weight;
         document.getElementById('maritalDateInput').value = item.date || new Date().toISOString().split('T')[0];
         document.getElementById('maritalNotesInput').value = item.notes || '';
+        resetPurchaseFields('marital', item);
         updateMaritalModalPreview();
         showModal('maritalModal');
       }
@@ -3527,6 +3876,7 @@
             item.date = date;
             item.notes = notes;
             item.updatedAt = new Date().toISOString();
+            applyPurchaseFields('marital', item);
             showToast('تم تعديل دفعة ذهب الزواج بنجاح', 'success');
           }
         } else {
@@ -3538,6 +3888,7 @@
             notes: notes,
             createdAt: new Date().toISOString()
           };
+          applyPurchaseFields('marital', newEntry);
           appData.maritalGold.push(newEntry);
           showToast('تمت إضافة ' + formatGrams(weight) + ' إلى ذهب الزواج بنجاح', 'success');
         }
@@ -3967,6 +4318,12 @@
         document.getElementById('cancelPersonalModalBtn').addEventListener('click', function () { hideModal('personalModal'); });
         document.getElementById('savePersonalEntryBtn').addEventListener('click', savePersonalEntry);
         document.getElementById('personalWeightInput').addEventListener('input', updatePersonalModalPreview);
+        ['personal', 'marital'].forEach(function (p) {
+          ['WeightInput', 'BuyPriceInput', 'MakingFeeInput'].forEach(function (f) {
+            document.getElementById(p + f).addEventListener('input', function () { updatePurchasePreview(p); });
+          });
+          document.getElementById(p + 'DateInput').addEventListener('change', function () { loadUsdForModal(p); });
+        });
 
         document.getElementById('closeMaritalModalBtn').addEventListener('click', function () { hideModal('maritalModal'); });
         document.getElementById('cancelMaritalModalBtn').addEventListener('click', function () { hideModal('maritalModal'); });
@@ -4121,6 +4478,7 @@
         renderAllViews();
         setupAutoRefresh();
         fetchLiveGoldPrice(false);
+        backfillPurchaseUsdRates();
         document.addEventListener('visibilitychange', function () {
           if (document.visibilityState === 'visible') {
             const last = appData.pricing.lastUpdated ? new Date(appData.pricing.lastUpdated).getTime() : 0;
